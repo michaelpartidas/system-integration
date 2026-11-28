@@ -1,0 +1,242 @@
+import { useEffect, useState } from 'react';
+import { get, post, upload, imgUrl } from './api.js';
+
+/* ---------- Auth ---------- */
+function AuthForm({ onLogin }) {
+  const [mode, setMode] = useState('login');
+  const [f, setF] = useState({ name: '', email: '', password: '' });
+  const [err, setErr] = useState('');
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+
+  async function submit(e) {
+    e.preventDefault(); setErr('');
+    try {
+      if (mode === 'register') await post('register.php', f);
+      onLogin(await post('login.php', f));
+    } catch (e2) { setErr(e2.message); }
+  }
+  return (
+    <form className="card auth" onSubmit={submit}>
+      <h1>LitratoLumina</h1>
+      <p className="muted">LCC event photo gallery</p>
+      {mode === 'register' && <input placeholder="Full name" value={f.name} onChange={set('name')} required />}
+      <input type="email" placeholder="Email" value={f.email} onChange={set('email')} required />
+      <input type="password" placeholder="Password" value={f.password} onChange={set('password')} required />
+      {err && <p className="error">{err}</p>}
+      <button>{mode === 'login' ? 'Log in' : 'Sign up as student'}</button>
+      <a href="#" onClick={(e) => { e.preventDefault(); setMode(mode === 'login' ? 'register' : 'login'); }}>
+        {mode === 'login' ? 'New student? Create an account' : 'Have an account? Log in'}
+      </a>
+    </form>
+  );
+}
+
+/* ---------- Albums ---------- */
+function Albums({ user, onOpen }) {
+  const [albums, setAlbums] = useState([]);
+  const [form, setForm] = useState({ title: '', event_date: '' });
+  const [err, setErr] = useState('');
+  const load = () => get('albums.php').then(setAlbums).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, []);
+
+  async function create(e) {
+    e.preventDefault(); setErr('');
+    try { await post('albums.php', form); setForm({ title: '', event_date: '' }); load(); }
+    catch (e2) { setErr(e2.message); }
+  }
+  return (
+    <>
+      <h2>{user.role === 'photographer' ? 'My albums' : 'Event albums'}</h2>
+      {user.role === 'photographer' && (
+        <form className="card row" onSubmit={create}>
+          <input placeholder="Event name" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
+          <input type="date" value={form.event_date} onChange={(e) => setForm({ ...form, event_date: e.target.value })} required />
+          <button>Create album</button>
+        </form>
+      )}
+      {err && <p className="error">{err}</p>}
+      <div className="grid">
+        {albums.map((a) => (
+          <button key={a.id} className="card album" onClick={() => onOpen(a.id)}>
+            <strong>{a.title}</strong>
+            <span className="muted">{a.event_date} · {a.photo_count} photos</span>
+            <span className="muted">by {a.photographer}</span>
+          </button>
+        ))}
+        {!albums.length && <p className="muted">No albums yet.</p>}
+      </div>
+    </>
+  );
+}
+
+/* ---------- Album view ---------- */
+function PhotoCard({ photo, user, students, reload }) {
+  const [studentId, setStudentId] = useState('');
+  const [err, setErr] = useState('');
+  const isPh = user.role === 'photographer';
+  const run = (fn) => async () => { setErr(''); try { await fn(); reload(); } catch (e) { setErr(e.message); } };
+
+  return (
+    <div className="card photo">
+      <img src={imgUrl(photo.id)} alt={photo.caption || 'photo'} loading="lazy" />
+      {photo.caption && <p>{photo.caption}</p>}
+      <div className="chips">
+        {photo.tags.map((t, i) => (
+          <span className="chip" key={t.id ?? i}>
+            {t.name}{t.removal_requested === 'yes' && ' (removal requested)'}
+            {isPh && <b onClick={run(() => post('tags.php', { action: 'remove', tag_id: t.id }))}> ×</b>}
+          </span>
+        ))}
+      </div>
+      {isPh && (
+        <div className="row">
+          <select value={studentId} onChange={(e) => setStudentId(e.target.value)}>
+            <option value="">Tag a student…</option>
+            {students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <button disabled={!studentId} onClick={run(() => post('tags.php', { action: 'add', photo_id: photo.id, student_id: +studentId }))}>Tag</button>
+        </div>
+      )}
+      {!isPh && photo.tagged_me && <a className="btn" href={imgUrl(photo.id, true)}>Download (you're tagged)</a>}
+      {err && <p className="error">{err}</p>}
+    </div>
+  );
+}
+
+function AlbumView({ id, user, onBack }) {
+  const [data, setData] = useState(null);
+  const [students, setStudents] = useState([]);
+  const [file, setFile] = useState(null);
+  const [caption, setCaption] = useState('');
+  const [err, setErr] = useState('');
+  const load = () => get(`photos.php?album_id=${id}`).then(setData).catch((e) => setErr(e.message));
+  useEffect(() => {
+    load();
+    if (user.role === 'photographer') get('students.php').then(setStudents).catch(() => {});
+  }, [id]);
+
+  async function send(e) {
+    e.preventDefault(); setErr('');
+    const fd = new FormData();
+    fd.append('album_id', id); fd.append('caption', caption); fd.append('photo', file);
+    try { await upload('photos.php', fd); setFile(null); setCaption(''); e.target.reset(); load(); }
+    catch (e2) { setErr(e2.message); }
+  }
+  if (err && !data) return <><button onClick={onBack}>← Back</button><p className="error">{err}</p></>;
+  if (!data) return <p>Loading…</p>;
+  return (
+    <>
+      <button onClick={onBack}>← Back</button>
+      <h2>{data.album.title} <span className="muted">{data.album.event_date}</span></h2>
+      {user.role === 'photographer' && (
+        <form className="card row" onSubmit={send}>
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files[0])} required />
+          <input placeholder="Caption (optional)" value={caption} onChange={(e) => setCaption(e.target.value)} />
+          <button>Upload photo</button>
+        </form>
+      )}
+      {err && <p className="error">{err}</p>}
+      <div className="grid">
+        {data.photos.map((p) => <PhotoCard key={p.id} photo={p} user={user} students={students} reload={load} />)}
+        {!data.photos.length && <p className="muted">No photos yet.</p>}
+      </div>
+    </>
+  );
+}
+
+/* ---------- Student: photos of me ---------- */
+function MyPhotos() {
+  const [photos, setPhotos] = useState([]);
+  const [err, setErr] = useState('');
+  const load = () => get('my_photos.php').then(setPhotos).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, []);
+  async function requestRemoval(tagId) {
+    if (!confirm('Ask the photographer to remove your tag from this photo?')) return;
+    try { await post('removal.php', { action: 'request', tag_id: tagId }); load(); } catch (e) { setErr(e.message); }
+  }
+  return (
+    <>
+      <h2>Photos of me</h2>
+      {err && <p className="error">{err}</p>}
+      <div className="grid">
+        {photos.map((p) => (
+          <div className="card photo" key={p.tag_id}>
+            <img src={imgUrl(p.photo_id)} alt={p.caption || 'photo of me'} loading="lazy" />
+            <p><strong>{p.album}</strong> <span className="muted">{p.event_date}</span></p>
+            {p.caption && <p>{p.caption}</p>}
+            <div className="row">
+              <a className="btn" href={imgUrl(p.photo_id, true)}>Download</a>
+              {p.removal_requested === 'yes'
+                ? <span className="muted">Removal requested</span>
+                : <button className="ghost" onClick={() => requestRemoval(p.tag_id)}>Request tag removal</button>}
+            </div>
+          </div>
+        ))}
+        {!photos.length && <p className="muted">You haven't been tagged in any photos yet.</p>}
+      </div>
+    </>
+  );
+}
+
+/* ---------- Photographer: removal requests ---------- */
+function Removals() {
+  const [rows, setRows] = useState([]);
+  const [err, setErr] = useState('');
+  const load = () => get('removal.php').then(setRows).catch((e) => setErr(e.message));
+  useEffect(() => { load(); }, []);
+  async function decide(tag_id, action) {
+    try { await post('removal.php', { action, tag_id }); load(); } catch (e) { setErr(e.message); }
+  }
+  return (
+    <>
+      <h2>Tag removal requests</h2>
+      {err && <p className="error">{err}</p>}
+      {rows.map((r) => (
+        <div className="card row" key={r.tag_id}>
+          <span><strong>{r.student}</strong> in “{r.caption || 'untitled photo'}” ({r.album})</span>
+          <button onClick={() => decide(r.tag_id, 'approve')}>Approve</button>
+          <button className="ghost" onClick={() => decide(r.tag_id, 'reject')}>Reject</button>
+        </div>
+      ))}
+      {!rows.length && <p className="muted">No pending requests.</p>}
+    </>
+  );
+}
+
+/* ---------- App shell ---------- */
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [page, setPage] = useState('albums');
+  const [albumId, setAlbumId] = useState(null);
+
+  useEffect(() => { get('me.php').then(setUser).catch(() => {}).finally(() => setReady(true)); }, []);
+  if (!ready) return null;
+  if (!user) return <AuthForm onLogin={setUser} />;
+
+  const logout = async () => { await post('logout.php', {}); setUser(null); setPage('albums'); setAlbumId(null); };
+  const go = (p) => { setPage(p); setAlbumId(null); };
+  const isPh = user.role === 'photographer';
+
+  return (
+    <div className="app">
+      <header>
+        <strong>LitratoLumina</strong>
+        <nav>
+          <button className="ghost" onClick={() => go('albums')}>Albums</button>
+          {isPh ? <button className="ghost" onClick={() => go('removals')}>Removal requests</button>
+                : <button className="ghost" onClick={() => go('mine')}>Photos of me</button>}
+          <span className="muted">{user.name} ({user.role})</span>
+          <button onClick={logout}>Log out</button>
+        </nav>
+      </header>
+      <main>
+        {page === 'albums' && (albumId
+          ? <AlbumView id={albumId} user={user} onBack={() => setAlbumId(null)} />
+          : <Albums user={user} onOpen={setAlbumId} />)}
+        {page === 'mine' && !isPh && <MyPhotos />}
+        {page === 'removals' && isPh && <Removals />}
+      </main>
+    </div>
+  );
+}

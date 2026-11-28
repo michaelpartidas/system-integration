@@ -1,5 +1,1 @@
-# never serve local config or hidden files
-<FilesMatch "^(config\.local.*\.php|\..*)$">
-    Require all denied
-</FilesMatch>
-Options -Indexes
+# nothing in uploads is reachable directly; images go through image.php
