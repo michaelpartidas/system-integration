@@ -11,7 +11,7 @@ if (!$p) fail('Photo not found', 404);
 
 if ($u['role'] === 'photographer') {
     if ((int)$p['photographer_id'] !== (int)$u['id']) fail('Not your album', 403);
-} elseif ($download) {
+} elseif ($download && (int)$p['photographer_id'] !== (int)$u['id']) {
     // Students may only DOWNLOAD photos they are tagged in (enforced here on the server)
     $st = db()->prepare('SELECT 1 FROM tags WHERE photo_id = ? AND student_id = ?');
     $st->execute([$id, $u['id']]);

@@ -1,8 +1,14 @@
 <?php
-const DB_HOST = 'localhost';
-const DB_NAME = 'litratolumina';
-const DB_USER = 'root';
-const DB_PASS = '';
+// Database settings come from ONE of these (first one found):
+//   1. ../../config.php     -> provided on the server (staging / production)
+//   2. api/config.local.php -> your laptop (copy config.local.example.php; git-ignored)
+//   3. XAMPP defaults below (database name from database.sql)
+function db_settings(): array {
+    foreach ([__DIR__ . '/../../config.php', __DIR__ . '/config.local.php'] as $file) {
+        if (is_file($file)) { $c = require $file; if (is_array($c)) return $c; }
+    }
+    return ['db_host' => 'localhost', 'db_name' => 'litratolumina', 'db_user' => 'root', 'db_pass' => ''];
+}
 const UPLOAD_DIR = __DIR__ . '/uploads/';
 const MAX_UPLOAD = 8 * 1024 * 1024; // 8 MB
 
@@ -20,7 +26,8 @@ session_start();
 function db(): PDO {
     static $pdo = null;
     if (!$pdo) {
-        $pdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [
+        $c = db_settings();
+        $pdo = new PDO("mysql:host={$c['db_host']};dbname={$c['db_name']};charset=utf8mb4", $c['db_user'], $c['db_pass'], [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
