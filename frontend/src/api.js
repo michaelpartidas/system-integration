@@ -1,23 +1,14 @@
-// One place for all calls to your PHP API.
-// ALWAYS use relative paths that start with /api/ so the same code works:
-//   - locally   (Vite forwards /api to XAMPP, see vite.config.js)
-//   - staging   (https://<you>-dev.aws-deployhost.online/api/...)
-//   - production(https://<you>.aws-deployhost.online/api/...)
-// Never hard-code http://localhost/... in your React code.
-
-async function request(path, options = {}) {
-  const res = await fetch(`/api/${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`)
-  return data
+// One place for all calls to the PHP API. Always use relative /api/ paths (works locally, staging, production).
+async function req(path, opts = {}) {
+  const res = await fetch(`/api/${path}`, { credentials: 'include', ...opts });
+  let data = null;
+  try { data = await res.json(); } catch { /* empty or non-JSON body */ }
+  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  return data;
 }
-
-export const api = {
-  get: (path) => request(path),
-  post: (path, body) => request(path, { method: 'POST', body: JSON.stringify(body) }),
-  put: (path, body) => request(path, { method: 'PUT', body: JSON.stringify(body) }),
-  del: (path) => request(path, { method: 'DELETE' }),
-}
+export const get = (path) => req(path);
+export const post = (path, body) =>
+  req(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+// FormData sets its own Content-Type (with the multipart boundary), so do not add one here.
+export const upload = (path, formData) => req(path, { method: 'POST', body: formData });
+export const imgUrl = (id, download = false) => `/api/image.php?id=${id}${download ? '&download=1' : ''}`;
