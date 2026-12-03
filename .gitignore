@@ -1,5 +1,24 @@
-node_modules
-dist
+# dependencies
+node_modules/
+frontend/node_modules/
+
+# local secrets (never push these)
+api/config.local.php
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# uploaded photos stay on the machine that received them
 api/uploads/*
 !api/uploads/.htaccess
 !api/uploads/sample_*.png
+
+# IMPORTANT: frontend/dist is NOT ignored on purpose.
+# The server publishes your BUILT app, so run "npm run build" and commit frontend/dist.
+# (Only the old root-level build folder is ignored.)
+/dist
