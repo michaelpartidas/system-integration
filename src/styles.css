@@ -19,3 +19,14 @@ button.ghost { background: transparent; color: #4f46e5; border: 1px solid #4f46e
 .chip b { cursor: pointer; color: #c00; }
 .muted { color: #777; font-size: 14px; }
 .error { color: #c00; }
+
+.upload { font-weight: 600; padding: 10px 18px; }
+.upload.disabled { opacity: .6; pointer-events: none; }
+.row input[placeholder^="Caption"] { flex: 1; min-width: 160px; }
+button.ghost.danger { color: #c00; border-color: #c00; }
+
+/* demo accounts on the login page */
+.demo { display: grid; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px dashed #ccc; font-size: 14px; }
+.demo-btn { display: flex; justify-content: space-between; gap: 12px; text-align: left; padding: 9px 12px; border: 1px solid #ccc; border-radius: 8px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+.demo-btn span { color: #777; font-size: 13px; }
+.demo-btn:hover { border-color: #4f46e5; }

@@ -2,31 +2,46 @@ import { useEffect, useState } from 'react';
 import { get, post, upload, imgUrl } from './api.js';
 
 /* ---------- Auth ---------- */
+// Sample accounts from database.sql (the live site holds sample data only)
+const DEMOS = [
+  { label: 'Photographer', email: 'photographer@lcc.edu', password: 'photo123' },
+  { label: 'Student', email: 'student@lcc.edu', password: 'student123' },
+];
+
 function AuthForm({ onLogin }) {
-  const [mode, setMode] = useState('login');
-  const [f, setF] = useState({ name: '', email: '', password: '' });
+  const [f, setF] = useState({ email: '', password: '' });
   const [err, setErr] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   async function submit(e) {
     e.preventDefault(); setErr('');
     try {
-      if (mode === 'register') await post('register.php', f);
       onLogin(await post('login.php', f));
     } catch (e2) { setErr(e2.message); }
+  }
+  async function demoLogin(d) {
+    setErr('');
+    try { onLogin(await post('login.php', { email: d.email, password: d.password })); }
+    catch (e2) { setErr(e2.message); }
   }
   return (
     <form className="card auth" onSubmit={submit}>
       <h1>LitratoLumina</h1>
       <p className="muted">LCC event photo gallery</p>
-      {mode === 'register' && <input placeholder="Full name" value={f.name} onChange={set('name')} required />}
       <input type="email" placeholder="Email" value={f.email} onChange={set('email')} required />
       <input type="password" placeholder="Password" value={f.password} onChange={set('password')} required />
       {err && <p className="error">{err}</p>}
-      <button>{mode === 'login' ? 'Log in' : 'Sign up as student'}</button>
-      <a href="#" onClick={(e) => { e.preventDefault(); setMode(mode === 'login' ? 'register' : 'login'); }}>
-        {mode === 'login' ? 'New student? Create an account' : 'Have an account? Log in'}
-      </a>
+      <button>Log in</button>
+      {(
+        <div className="demo">
+          <strong>Demo accounts (click to log in)</strong>
+          {DEMOS.map((d) => (
+            <button type="button" className="demo-btn" key={d.email} onClick={() => demoLogin(d)}>
+              {d.label}<span>{d.email} · {d.password}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </form>
   );
 }

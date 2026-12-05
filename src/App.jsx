@@ -2,31 +2,46 @@ import { useEffect, useState } from 'react';
 import { get, post, upload, imgUrl } from './api.js';
 
 /* ---------- Auth ---------- */
+// Sample accounts from database.sql (the live site holds sample data only)
+const DEMOS = [
+  { label: 'Photographer', email: 'photographer@lcc.edu', password: 'photo123' },
+  { label: 'Student', email: 'student@lcc.edu', password: 'student123' },
+];
+
 function AuthForm({ onLogin }) {
-  const [mode, setMode] = useState('login');
-  const [f, setF] = useState({ name: '', email: '', password: '' });
+  const [f, setF] = useState({ email: '', password: '' });
   const [err, setErr] = useState('');
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   async function submit(e) {
     e.preventDefault(); setErr('');
     try {
-      if (mode === 'register') await post('register.php', f);
       onLogin(await post('login.php', f));
     } catch (e2) { setErr(e2.message); }
+  }
+  async function demoLogin(d) {
+    setErr('');
+    try { onLogin(await post('login.php', { email: d.email, password: d.password })); }
+    catch (e2) { setErr(e2.message); }
   }
   return (
     <form className="card auth" onSubmit={submit}>
       <h1>LitratoLumina</h1>
       <p className="muted">LCC event photo gallery</p>
-      {mode === 'register' && <input placeholder="Full name" value={f.name} onChange={set('name')} required />}
       <input type="email" placeholder="Email" value={f.email} onChange={set('email')} required />
       <input type="password" placeholder="Password" value={f.password} onChange={set('password')} required />
       {err && <p className="error">{err}</p>}
-      <button>{mode === 'login' ? 'Log in' : 'Sign up as student'}</button>
-      <a href="#" onClick={(e) => { e.preventDefault(); setMode(mode === 'login' ? 'register' : 'login'); }}>
-        {mode === 'login' ? 'New student? Create an account' : 'Have an account? Log in'}
-      </a>
+      <button>Log in</button>
+      {(
+        <div className="demo">
+          <strong>Demo accounts (click to log in)</strong>
+          {DEMOS.map((d) => (
+            <button type="button" className="demo-btn" key={d.email} onClick={() => demoLogin(d)}>
+              {d.label}<span>{d.email} · {d.password}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </form>
   );
 }
@@ -47,7 +62,7 @@ function Albums({ user, onOpen }) {
   return (
     <>
       <h2>{user.role === 'photographer' ? 'My albums' : 'Event albums'}</h2>
-      {user.role === 'photographer' && (
+      {(
         <form className="card row" onSubmit={create}>
           <input placeholder="Event name" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
           <input type="date" value={form.event_date} onChange={(e) => setForm({ ...form, event_date: e.target.value })} required />
@@ -70,7 +85,7 @@ function Albums({ user, onOpen }) {
 }
 
 /* ---------- Album view ---------- */
-function PhotoCard({ photo, user, students, reload }) {
+function PhotoCard({ photo, user, students, reload, owner }) {
   const [studentId, setStudentId] = useState('');
   const [err, setErr] = useState('');
   const isPh = user.role === 'photographer';
@@ -97,17 +112,41 @@ function PhotoCard({ photo, user, students, reload }) {
           <button disabled={!studentId} onClick={run(() => post('tags.php', { action: 'add', photo_id: photo.id, student_id: +studentId }))}>Tag</button>
         </div>
       )}
-      {!isPh && photo.tagged_me && <a className="btn" href={imgUrl(photo.id, true)}>Download (you're tagged)</a>}
+      {!isPh && (photo.tagged_me || owner) && <a className="btn" href={imgUrl(photo.id, true)}>Download</a>}
+      {owner && (
+        <button className="ghost danger" onClick={run(async () => {
+          if (!confirm('Delete this photo? This cannot be undone.')) return;
+          await post('photos.php', { action: 'delete', photo_id: photo.id });
+        })}>Delete photo</button>
+      )}
       {err && <p className="error">{err}</p>}
     </div>
   );
 }
 
+const MAX_SIDE = 2000;           // longest side after shrinking, in pixels
+const SMALL_ENOUGH = 1.5 * 1024 * 1024;
+
+// Phone photos are often 4-12 MB, above many servers' upload limit. Shrink them in the browser first.
+async function shrink(file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+    if (scale === 1 && file.size <= SMALL_ENOUGH) { bmp.close(); return file; }
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch { return file; }          // not decodable here (e.g. HEIC): let the server decide
+}
+
 function AlbumView({ id, user, onBack }) {
   const [data, setData] = useState(null);
   const [students, setStudents] = useState([]);
-  const [file, setFile] = useState(null);
   const [caption, setCaption] = useState('');
+  const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const load = () => get(`photos.php?album_id=${id}`).then(setData).catch((e) => setErr(e.message));
   useEffect(() => {
@@ -115,29 +154,52 @@ function AlbumView({ id, user, onBack }) {
     if (user.role === 'photographer') get('students.php').then(setStudents).catch(() => {});
   }, [id]);
 
-  async function send(e) {
-    e.preventDefault(); setErr('');
-    const fd = new FormData();
-    fd.append('album_id', id); fd.append('caption', caption); fd.append('photo', file);
-    try { await upload('photos.php', fd); setFile(null); setCaption(''); e.target.reset(); load(); }
-    catch (e2) { setErr(e2.message); }
+  // Called as soon as photos are picked: shrink and upload them one by one.
+  async function sendFiles(files) {
+    if (!files.length) return;
+    setErr('');
+    let i = 0;
+    try {
+      for (; i < files.length; i++) {
+        setBusy(`Uploading ${i + 1} of ${files.length}…`);
+        const fd = new FormData();
+        fd.append('album_id', id); fd.append('caption', caption); fd.append('photo', await shrink(files[i]));
+        await upload('photos.php', fd);
+      }
+      setCaption('');
+    } catch (e2) { setErr(`${files[i].name}: ${e2.message}`); }
+    finally { setBusy(''); load(); }
   }
   if (err && !data) return <><button onClick={onBack}>← Back</button><p className="error">{err}</p></>;
   if (!data) return <p>Loading…</p>;
+  const isOwner = Number(data.album.photographer_id) === Number(user.id);
+  async function removeAlbum() {
+    if (!confirm(`Delete the album "${data.album.title}" and ALL its photos? This cannot be undone.`)) return;
+    try { await post('albums.php', { action: 'delete', album_id: id }); onBack(); }
+    catch (e2) { setErr(e2.message); }
+  }
   return (
     <>
       <button onClick={onBack}>← Back</button>
-      <h2>{data.album.title} <span className="muted">{data.album.event_date}</span></h2>
-      {user.role === 'photographer' && (
-        <form className="card row" onSubmit={send}>
-          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files[0])} required />
-          <input placeholder="Caption (optional)" value={caption} onChange={(e) => setCaption(e.target.value)} />
-          <button>Upload photo</button>
-        </form>
+      <h2>{data.album.title} <span className="muted">{data.album.event_date}</span>
+        {isOwner && <button className="ghost danger" style={{ marginLeft: 12 }} onClick={removeAlbum}>Delete album</button>}
+      </h2>
+      {isOwner ? (
+        <div className="card row">
+          <input placeholder="Caption for the photos (optional)" value={caption}
+                 onChange={(e) => setCaption(e.target.value)} disabled={!!busy} />
+          <label className={'btn upload' + (busy ? ' disabled' : '')}>
+            {busy || '+ Upload photos'}
+            <input type="file" multiple hidden accept="image/jpeg,image/png,image/webp" disabled={!!busy}
+                   onChange={(e) => { const list = [...e.target.files]; e.target.value = ''; sendFiles(list); }} />
+          </label>
+        </div>
+      ) : (
+        <p className="muted">You can only upload photos to albums you created.</p>
       )}
       {err && <p className="error">{err}</p>}
       <div className="grid">
-        {data.photos.map((p) => <PhotoCard key={p.id} photo={p} user={user} students={students} reload={load} />)}
+        {data.photos.map((p) => <PhotoCard key={p.id} photo={p} user={user} students={students} reload={load} owner={isOwner} />)}
         {!data.photos.length && <p className="muted">No photos yet.</p>}
       </div>
     </>
